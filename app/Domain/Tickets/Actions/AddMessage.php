@@ -3,6 +3,7 @@
 namespace App\Domain\Tickets\Actions;
 
 use App\Domain\Sla\SlaTracker;
+use App\Domain\Support\Mentions;
 use App\Domain\Support\RichText;
 use App\Domain\Tickets\Enums\TicketChannel;
 use App\Domain\Tickets\Enums\TicketStatus;
@@ -13,6 +14,7 @@ use App\Domain\Tickets\Models\TicketMessage;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Adds a public reply or internal note to a ticket and applies the resulting
@@ -41,6 +43,16 @@ class AddMessage
         array $secretTokens = [],
     ): TicketMessage {
         return DB::transaction(function () use ($ticket, $author, $body, $isInternal, $channel, $attachments, $statusAfter, $metadata, $secretTokens): TicketMessage {
+            $mentionedIds = ! $isInternal && $author?->isStaff()
+                ? array_values(array_diff(Mentions::userIds(RichText::sanitize($body, keepMentions: true)), [$author->id]))
+                : [];
+
+            $staffMentions = $this->tagMentionedPeople($ticket, $author, $mentionedIds);
+
+            if ($staffMentions !== []) {
+                $metadata['mentions'] = $staffMentions;
+            }
+
             $message = $ticket->messages()->create([
                 'author_id' => $author?->id,
                 'body' => RichText::sanitize($body, keepMentions: $isInternal && ($author === null || $author->isStaff())),
@@ -79,6 +91,35 @@ class AddMessage
 
             return $message;
         });
+    }
+
+    /**
+     * People an agent tagged in a public reply: customers who are not on the ticket yet are
+     * copied on it, so they get this reply. Returns the tagged staff, who are notified once the
+     * message exists (the stored body only keeps the plain "@Name").
+     *
+     * @param  list<int>  $userIds
+     * @return list<int>
+     */
+    private function tagMentionedPeople(Ticket $ticket, ?User $author, array $userIds): array
+    {
+        if ($author === null || $userIds === []) {
+            return [];
+        }
+
+        $users = User::query()->whereKey($userIds)->get(['id', 'type']);
+        $staffIds = $users->filter(fn (User $user): bool => $user->isStaff())->modelKeys();
+
+        $onTicket = [$ticket->requester_id, ...$ticket->collaboratorIds()];
+        $newCollaborators = $users->filter(fn (User $user): bool => $user->isCustomer() && ! in_array($user->id, $onTicket, true))->modelKeys();
+
+        if ($newCollaborators !== [] && Gate::forUser($author)->allows('update', $ticket)) {
+            $this->updateTicket->handle($ticket, [
+                'collaborator_ids' => [...$ticket->collaboratorIds(), ...$newCollaborators],
+            ], $author);
+        }
+
+        return array_values(array_map(intval(...), $staffIds));
     }
 
     private function recordStaffReply(Ticket $ticket): void

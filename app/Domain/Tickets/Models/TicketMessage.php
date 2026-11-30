@@ -3,6 +3,7 @@
 namespace App\Domain\Tickets\Models;
 
 use App\Domain\Secrets\Models\Secret;
+use App\Domain\Support\Mentions;
 use App\Domain\Tickets\Enums\TicketChannel;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -78,6 +79,21 @@ class TicketMessage extends Model implements HasMedia
     protected function public(Builder $query): void
     {
         $query->where('is_internal', false);
+    }
+
+    /**
+     * Staff tagged in this message: read from the body of an internal note, and from the
+     * metadata of a public reply, whose stored body only keeps the plain "@Name".
+     *
+     * @return list<int>
+     */
+    public function mentionedUserIds(): array
+    {
+        if ($this->is_internal) {
+            return Mentions::userIds($this->body);
+        }
+
+        return array_values(array_map(intval(...), (array) ($this->metadata['mentions'] ?? [])));
     }
 
     public function registerMediaCollections(): void

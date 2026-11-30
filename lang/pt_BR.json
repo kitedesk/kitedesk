@@ -1659,7 +1659,6 @@
     "Two-factor authentication enabled": "Autenticação em duas etapas ativada",
     "Two-factor authentication is now enabled. Scan the QR code or enter the setup key in your authenticator app.": "A autenticação em duas etapas está ativada. Escaneie o QR code ou digite a chave de configuração no seu aplicativo autenticador.",
     "Type": "Tipo",
-    "Type # for a ticket or / for a canned response.": "Digite # para um chamado ou / para uma resposta pronta.",
     "Type @ to mention a teammate, # for a ticket or / for a canned response.": "Digite @ para mencionar um colega, # para um chamado ou / para uma resposta pronta.",
     "Type a command or search…": "Digite um comando ou pesquise…",
     "Type a full email address to add someone new.": "Digite um e-mail completo para adicionar uma nova pessoa.",
@@ -2186,5 +2185,9 @@
     "Thanks for the details, Jane. We found the cause…": "Obrigado pelos detalhes, Jane. Encontramos a causa…",
     "Sent by :name": "Enviado por :name",
     "Earlier in this conversation": "Anteriormente nesta conversa",
-    "You get this because your request was solved.": "Você recebe isto porque sua solicitação foi resolvida."
+    "You get this because your request was solved.": "Você recebe isto porque sua solicitação foi resolvida.",
+    "Type @ to tag someone, # for a ticket or / for a canned response.": "Digite @ para marcar alguém, # para um chamado ou / para uma resposta pronta.",
+    "Teammate": "Colega de equipe",
+    "Adds as CC": "Adiciona em cópia (CC)",
+    "No matching people": "Nenhuma pessoa encontrada"
 }
