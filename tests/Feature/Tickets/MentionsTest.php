@@ -1,9 +1,13 @@
 <?php
 
+use App\Domain\Accounts\Enums\TicketAccess;
 use App\Domain\Tickets\Actions\AddMessage;
+use App\Domain\Tickets\Events\TicketUpdated;
 use App\Domain\Tickets\Models\Ticket;
 use App\Domain\Tickets\Notifications\TicketMentioned;
+use App\Domain\Tickets\Notifications\TicketReplied;
 use App\Models\User;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 
 beforeEach(function () {
@@ -73,7 +77,83 @@ test('public replies and customer messages keep mentions and ticket links as pla
 
     expect($reply)->toBe('<p>@Jane Doe '.e($this->other->reference()).'</p>')
         ->and($customerMessage)->toBe('<p>@Jane Doe</p>');
+    // Only the agent's reply tags the colleague; the customer's markup is ignored.
+    Notification::assertSentToTimes($this->colleague, TicketMentioned::class, 1);
+});
+
+test('teammates tagged in a public reply are notified, without their id reaching the customer', function () {
+    Notification::fake();
+
+    $this->actingAs($this->agent)
+        ->post(route('agent.tickets.messages.store', $this->ticket), ['body' => '<p>'.mention($this->colleague).' will follow up.</p>'])
+        ->assertSessionHasNoErrors();
+
+    $reply = $this->ticket->messages()->sole();
+    expect($reply->body)->toBe('<p>@Jane Doe will follow up.</p>');
+
+    Notification::assertSentToTimes($this->colleague, TicketMentioned::class, 1);
+    Notification::assertSentTo($this->requester, TicketReplied::class);
+    Notification::assertNotSentTo($this->colleague, TicketReplied::class);
+});
+
+test('customers tagged in a public reply are copied on the ticket and get the reply', function () {
+    Notification::fake();
+    $updates = [];
+    Event::listen(TicketUpdated::class, function (TicketUpdated $event) use (&$updates) {
+        if (isset($event->changes['collaborators'])) {
+            $updates[] = $event->changes['collaborators'];
+        }
+    });
+
+    $existingCc = User::factory()->create();
+    $this->ticket->collaborators()->attach($existingCc);
+    $newPerson = User::factory()->create(['email' => 'new@example.com']);
+
+    app(AddMessage::class)->handle(
+        $this->ticket,
+        $this->agent,
+        '<p>'.mention($newPerson).' '.mention($existingCc).' '.mention($this->requester).'</p>',
+    );
+
+    expect($this->ticket->collaboratorIds())->toEqualCanonicalizing([$existingCc->id, $newPerson->id])
+        ->and($updates)->toHaveCount(1)
+        ->and($updates[0]['to'])->toContain('new@example.com');
+
+    Notification::assertSentTo([$this->requester, $existingCc, $newPerson], TicketReplied::class);
+    Notification::assertNotSentTo([$this->requester, $existingCc, $newPerson], TicketMentioned::class);
+});
+
+test('a customer\'s own reply never copies the people it tags', function () {
+    Notification::fake();
+    $stranger = User::factory()->create();
+
+    app(AddMessage::class)->handle($this->ticket, $this->requester, '<p>'.mention($stranger).' '.mention($this->colleague).'</p>');
+
+    expect($this->ticket->collaboratorIds())->toBe([]);
     Notification::assertNotSentTo($this->colleague, TicketMentioned::class);
+});
+
+test('the public reply picker lists the people on the ticket first, then teammates, then other customers', function () {
+    $this->requester->update(['name' => 'Zoe Requester']);
+    $cc = User::factory()->create(['name' => 'Yan Copied']);
+    $this->ticket->collaborators()->attach($cc);
+    $customer = User::factory()->create(['name' => 'Abe Customer']);
+
+    $this->actingAs($this->agent)
+        ->getJson(route('agent.search', ['q' => '', 'ticket_id' => $this->ticket->id]))
+        ->assertOk()
+        ->assertJsonPath('users.0.id', $cc->id)
+        ->assertJsonPath('users.0.role', 'cc')
+        ->assertJsonPath('users.1.id', $this->requester->id)
+        ->assertJsonPath('users.1.role', 'requester')
+        ->assertJsonPath('users.2.role', 'agent')
+        ->assertJsonPath('users.4.id', $customer->id)
+        ->assertJsonPath('users.4.role', 'customer');
+
+    $restricted = User::factory()->withPermissions([], TicketAccess::Assigned)->create();
+    $this->actingAs($restricted)
+        ->getJson(route('agent.search', ['q' => '', 'ticket_id' => $this->ticket->id]))
+        ->assertForbidden();
 });
 
 test('the mention picker searches staff only, from the first letter', function () {

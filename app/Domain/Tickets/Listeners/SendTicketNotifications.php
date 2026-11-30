@@ -2,7 +2,6 @@
 
 namespace App\Domain\Tickets\Listeners;
 
-use App\Domain\Support\Mentions;
 use App\Domain\Tickets\Events\MessageCreated;
 use App\Domain\Tickets\Events\TicketCreated;
 use App\Domain\Tickets\Events\TicketUpdated;
@@ -45,9 +44,9 @@ class SendTicketNotifications implements ShouldQueue
     {
         $message = $event->message;
 
-        if ($message->is_internal) {
-            $this->notifyMentioned($event);
+        $this->notifyMentioned($event);
 
+        if ($message->is_internal) {
             return;
         }
 
@@ -67,12 +66,12 @@ class SendTicketNotifications implements ShouldQueue
     }
 
     /**
-     * Agents @mentioned in an internal note; customers and the author are never notified.
+     * Agents @mentioned in an internal note or a public reply; customers and the author are never notified.
      */
     private function notifyMentioned(MessageCreated $event): void
     {
         $message = $event->message;
-        $ids = array_diff(Mentions::userIds($message->body), [$message->author_id]);
+        $ids = array_diff($message->mentionedUserIds(), [$message->author_id]);
 
         if ($ids === []) {
             return;

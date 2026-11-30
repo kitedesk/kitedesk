@@ -18,7 +18,10 @@ import { show } from '@/routes/agent/tickets';
  * so the editor can be created once while the composer mode and data change.
  */
 export type EditorSuggestionOptions = {
-    /** @mentions only work in internal notes; # inserts a link there and plain text in public replies. */
+    /**
+     * @ lists teammates in internal notes, and the people on the ticket, teammates and customers
+     * in public replies. # inserts a link in internal notes and plain text in public replies.
+     */
     isInternal: boolean;
     currentTicketId?: number;
     /** Undefined while the deferred list is loading. */
@@ -26,7 +29,13 @@ export type EditorSuggestionOptions = {
     placeholderValues?: PlaceholderValues;
 };
 
-type UserMatch = { id: number; name: string; email: string };
+type UserMatch = {
+    id: number;
+    name: string;
+    email: string;
+    /** Only in the public reply list (searched by ticket). */
+    role?: 'requester' | 'cc' | 'agent' | 'customer';
+};
 type TicketMatch = { id: number; number: string; subject: string };
 
 async function searchAgent(
@@ -39,6 +48,20 @@ async function searchAgent(
     });
 
     return response.ok ? response.json() : { users: [], tickets: [] };
+}
+
+/**
+ * Who the person is to this ticket, shown before their email in the public reply list.
+ */
+function roleHint(user: UserMatch): string {
+    const role = {
+        requester: t('Requester'),
+        cc: t('CC'),
+        agent: t('Teammate'),
+        customer: t('Adds as CC'),
+    }[user.role ?? 'agent'];
+
+    return user.role === undefined ? user.email : `${role} · ${user.email}`;
 }
 
 /**
@@ -129,17 +152,23 @@ export function editorSuggestions(
             {
                 char: '@',
                 debounce: 150,
-                allow: () => options().isInternal,
-                items: async ({ query, signal }) =>
-                    (
-                        await searchAgent({ q: query, staff_only: 1 }, signal)
-                    ).users.map((user): SuggestionEntry<UserMatch> => ({
+                items: async ({ query, signal }) => {
+                    const { isInternal, currentTicketId } = options();
+                    const { users } = await searchAgent(
+                        isInternal || currentTicketId === undefined
+                            ? { q: query, staff_only: 1 }
+                            : { q: query, ticket_id: currentTicketId },
+                        signal,
+                    );
+
+                    return users.map((user): SuggestionEntry<UserMatch> => ({
                         key: `user-${user.id}`,
                         title: user.name,
-                        hint: user.email,
+                        hint: roleHint(user),
                         icon: AtSign,
                         value: user,
-                    })),
+                    }));
+                },
                 command: ({ editor, range, props }) => {
                     const user = picked<UserMatch>(props);
 
@@ -152,7 +181,11 @@ export function editorSuggestions(
                         },
                     });
                 },
-                render: suggestionPopup(() => t('No agents found')),
+                render: suggestionPopup(() =>
+                    options().isInternal
+                        ? t('No agents found')
+                        : t('No matching people'),
+                ),
             },
             {
                 char: '#',

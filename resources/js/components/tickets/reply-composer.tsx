@@ -272,7 +272,9 @@ export function ReplyComposer({
                         ? t(
                               'Type @ to mention a teammate, # for a ticket or / for a canned response.',
                           )
-                        : t('Type # for a ticket or / for a canned response.')}
+                        : t(
+                              'Type @ to tag someone, # for a ticket or / for a canned response.',
+                          )}
                 </p>
             )}
             <InputError message={form.errors.body} />
